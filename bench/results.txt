@@ -1,0 +1,78 @@
+SESSAO 2026-12-01 11:06:36.569+00
+== S1 carga ociosa
+0 nos 60s: 15
+3 nos quartz ocioso 60s: 139
+Started QuartzClusterApplication in 6.782 seconds
+Started QuartzClusterApplication in 5.963 seconds
+Started QuartzClusterApplication in 5.892 seconds
+declared job settlement: KEPT
+declared job settlement: KEPT
+declared job settlement: CREATED
+== S2 distribuicao, atraso, custo
+quartz ocioso + shedlock */5 60s: 246
+probe dist 201
+quartz */5 + shedlock */5 120s: 634
+{"job":"dist","executions":24,"distinctScheduledTimes":24,"duplicateRuns":0,"recoveredRuns":0,"unfinished":0,"overlaps":0,"missedTicks":0,"byNode":{"node-a":24},"latenessP50Ms":10,"latenessP99Ms":20,"latenessMaxMs":20}
+{"job":"shedlock-probe","executions":38,"distinctScheduledTimes":38,"duplicateRuns":0,"recoveredRuns":0,"unfinished":1,"overlaps":0,"missedTicks":0,"byNode":{"node-a":20,"node-b":7,"node-c":11},"latenessP50Ms":6,"latenessP99Ms":55,"latenessMaxMs":55}
+-- lembretes, 20 amostras via API
+20|0|17|15
+== S3 failover quartz (kill -9)
+probe failover 201
+probe failover-lost 201
+failover em node-a, failover-lost em node-a
+kill -9 node-a node-a
+failover|node-a|f|RUNNING|-3254|13:30
+failover-lost|node-a|f|RUNNING|-3246|13:30
+failover|node-c|t|RUNNING|13759|13:30
+failover-lost|1
+failover|2
+-- settlement
+{"inserted":30000}
+settlement em node-b
+liquidados antes do kill|11000
+node-b|f|RUNNING|-4170|
+node-a|t|SUCCEEDED|10168|16834
+{"pending":0,"settled":30000,"max_settle_count":1,"settled_more_than_once":0,"settled_by_node":{"node-a":19000,"node-b":11000}}
+== S4 failover shedlock (kill -9)
+rodando em node-b
+node-b|RUNNING|15:00|-3377
+node-c|SUCCEEDED|16:20|76609
+node-c|SUCCEEDED|16:40|96607
+== S5 job de 15 s a cada 10 s
+probe longconc 201
+probe longserial 201
+{"job":"longconc","executions":9,"distinctScheduledTimes":9,"duplicateRuns":0,"recoveredRuns":0,"unfinished":0,"overlaps":8,"missedTicks":0,"byNode":{"node-a":9},"latenessP50Ms":14,"latenessP99Ms":20,"latenessMaxMs":20}
+{"job":"longserial","executions":5,"distinctScheduledTimes":5,"duplicateRuns":0,"recoveredRuns":0,"unfinished":0,"overlaps":0,"missedTicks":3,"byNode":{"node-a":5},"latenessP50Ms":49,"latenessP99Ms":9767,"latenessMaxMs":9767}
+{"job":"shedlock-probe","executions":9,"distinctScheduledTimes":9,"duplicateRuns":0,"recoveredRuns":0,"unfinished":0,"overlaps":8,"missedTicks":0,"byNode":{"node-a":2,"node-b":4,"node-c":3},"latenessP50Ms":7,"latenessP99Ms":31,"latenessMaxMs":31}
+longconc|2
+longserial|1
+shedlock-probe|2
+== S6 cluster inteiro fora
+probe mis-ignore 201
+probe mis-once 201
+probe mis-nothing 201
+fora de 2026-12-01 11:19:17.738+00 a 2026-12-01 11:20:25.529+00
+mis-ignore|14|22
+mis-nothing|1|9
+mis-once|2|10
+shedlock-probe|1|9
+{"job":"mis-ignore","executions":22,"distinctScheduledTimes":22,"duplicateRuns":0,"recoveredRuns":0,"unfinished":0,"overlaps":0,"missedTicks":0,"byNode":{"node-a":5,"node-b":16,"node-c":1},"latenessP50Ms":10277,"latenessP99Ms":64962,"latenessMaxMs":64962}
+{"job":"mis-once","executions":10,"distinctScheduledTimes":10,"duplicateRuns":0,"recoveredRuns":0,"unfinished":0,"overlaps":0,"missedTicks":13,"byNode":{"node-a":5,"node-c":5},"latenessP50Ms":20,"latenessP99Ms":140,"latenessMaxMs":140}
+{"job":"mis-nothing","executions":9,"distinctScheduledTimes":9,"duplicateRuns":0,"recoveredRuns":0,"unfinished":0,"overlaps":0,"missedTicks":13,"byNode":{"node-a":9},"latenessP50Ms":25,"latenessP99Ms":124,"latenessMaxMs":124}
+{"job":"shedlock-probe","executions":9,"distinctScheduledTimes":9,"duplicateRuns":0,"recoveredRuns":0,"unfinished":0,"overlaps":0,"missedTicks":13,"byNode":{"node-a":7,"node-b":1,"node-c":1},"latenessP50Ms":6,"latenessP99Ms":81,"latenessMaxMs":81}
+-- fora por pouco tempo (abaixo do threshold de 10 s, contando o startup)
+fora de 2026-12-01 11:20:46.093+00 a 2026-12-01 11:20:54.781+00
+mis-ignore|1|4
+mis-nothing|1|4
+mis-once|1|4
+shedlock-probe|0|3
+0
+== S7 rajada de restarts: lock na aquisicao
+acquireTriggersWithinLock=false: execucoes 243, duplicadas 3
+acquireTriggersWithinLock=true: execucoes 248, duplicadas 0
+== S8 instanceId duplicado
+probe dupid 201
+rodando em node-a; subindo outro processo com NODE_ID=node-a
+node-a|f|SUCCEEDED|26:00|26:00.018
+node-a|t|SUCCEEDED|26:00|26:03.301
+FIM 2026-12-01 11:26:19.465+00
