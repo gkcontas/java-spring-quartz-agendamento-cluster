@@ -2,3 +2,12 @@ spring:
   quartz:
     # tests start the scheduler only when they need it and drive jobs by hand
     auto-startup: false
+
+scheduling:
+  node-id: test-node
+  shedlock:
+    # never on a timer in tests; ShedLockProbeTest calls the proxied method itself
+    cron: "-"
+    duration-ms: 2500
+    lock-at-most-for: PT1S
+    lock-at-least-for: PT0S
