@@ -13,14 +13,39 @@ spring:
       # Flyway owns the QRTZ_ tables (V1). "always" would drop and recreate them on
       # every node start, wiping the schedule of a running cluster.
       initialize-schema: never
+    # SIGTERM lets running jobs finish; only a crash (kill -9) leaves work to recover
+    wait-for-jobs-to-complete-on-shutdown: true
     properties:
+      # same name on every node: that is what makes them one cluster
       org.quartz.scheduler.instanceName: scheduling-cluster
-      org.quartz.scheduler.instanceId: AUTO
+      # unique per node: two nodes with the same id take each other for themselves
+      org.quartz.scheduler.instanceId: ${scheduling.node-id}
       org.quartz.jobStore.driverDelegateClass: org.quartz.impl.jdbcjobstore.PostgreSQLDelegate
       org.quartz.jobStore.isClustered: true
+      # a node is declared dead after ~ checkin interval + 7.5 s without checking in
       org.quartz.jobStore.clusterCheckinInterval: 5000
+      # later than this counts as a misfire (default 60 s); below it, firings just run late
+      org.quartz.jobStore.misfireThreshold: 10000
+      # JobDataMap holds Strings only: no serialized Java objects in BYTEA columns
       org.quartz.jobStore.useProperties: true
       org.quartz.threadPool.threadCount: 4
+
+scheduling:
+  node-id: ${NODE_ID:node-${random.int[1000,9999]}}
+  time-zone: America/Sao_Paulo
+  declared-jobs:
+    mode: versioned
+  settlement:
+    cron: "0 0 2 * * ?"
+    definition-version: 1
+    batch-size: 100
+    batch-delay-ms: 0
+  shedlock:
+    # "-" disables the ShedLock probe; the comparison turns it on per run
+    cron: "-"
+    duration-ms: 0
+    lock-at-most-for: PT30S
+    lock-at-least-for: PT1S
 
 management:
   endpoints:
