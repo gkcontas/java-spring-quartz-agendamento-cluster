@@ -1,0 +1,29 @@
+spring:
+  application:
+    name: quartz-cluster-scheduling
+  datasource:
+    url: jdbc:postgresql://localhost:5432/scheduling
+    username: scheduling
+    password: scheduling
+  flyway:
+    locations: classpath:db/migration
+  quartz:
+    job-store-type: jdbc
+    jdbc:
+      # Flyway owns the QRTZ_ tables (V1). "always" would drop and recreate them on
+      # every node start, wiping the schedule of a running cluster.
+      initialize-schema: never
+    properties:
+      org.quartz.scheduler.instanceName: scheduling-cluster
+      org.quartz.scheduler.instanceId: AUTO
+      org.quartz.jobStore.driverDelegateClass: org.quartz.impl.jdbcjobstore.PostgreSQLDelegate
+      org.quartz.jobStore.isClustered: true
+      org.quartz.jobStore.clusterCheckinInterval: 5000
+      org.quartz.jobStore.useProperties: true
+      org.quartz.threadPool.threadCount: 4
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

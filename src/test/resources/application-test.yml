@@ -1,0 +1,4 @@
+spring:
+  quartz:
+    # tests start the scheduler only when they need it and drive jobs by hand
+    auto-startup: false
