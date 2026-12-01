@@ -28,6 +28,10 @@ spring:
       org.quartz.jobStore.misfireThreshold: 10000
       # JobDataMap holds Strings only: no serialized Java objects in BYTEA columns
       org.quartz.jobStore.useProperties: true
+      # Quartz's default (false) acquires triggers with an optimistic state update only.
+      # In the burst of a cluster restart, two nodes fired the same scheduled time:
+      # 4 duplicates in 244 executions over 5 restarts; 0 in 240 with the lock.
+      org.quartz.jobStore.acquireTriggersWithinLock: true
       org.quartz.threadPool.threadCount: 4
 
 scheduling:
