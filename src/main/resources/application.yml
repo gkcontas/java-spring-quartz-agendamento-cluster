@@ -40,6 +40,8 @@ scheduling:
     definition-version: 1
     batch-size: 100
     batch-delay-ms: 0
+  reminders:
+    wake-after-commit: true
   shedlock:
     # "-" disables the ShedLock probe; the comparison turns it on per run
     cron: "-"

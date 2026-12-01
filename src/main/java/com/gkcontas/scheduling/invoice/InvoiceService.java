@@ -1,9 +1,10 @@
 package com.gkcontas.scheduling.invoice;
 
+import com.gkcontas.scheduling.SchedulingProperties;
 import java.sql.Timestamp;
 import java.util.Date;
 import java.util.List;
-import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.quartz.JobBuilder;
 import org.quartz.JobDetail;
 import org.quartz.JobKey;
@@ -12,23 +13,45 @@ import org.quartz.SchedulerException;
 import org.quartz.SimpleScheduleBuilder;
 import org.quartz.Trigger;
 import org.quartz.TriggerBuilder;
+import org.quartz.TriggerKey;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * The invoice row and its reminder job are written in the same transaction. Spring's
  * job store takes its connection from the transaction in progress, so a rollback
  * removes both: no reminder for an invoice that does not exist, no invoice without one.
+ *
+ * <p>The price is timing. Quartz wakes its scheduler thread the moment the job is stored,
+ * which is before the commit: the thread looks, sees nothing yet and goes back to sleep
+ * for idleWaitTime (30 s). A reminder due in the next half minute would fire up to 30 s
+ * late, so the service wakes the scheduler again once the transaction has committed.
  */
+@Slf4j
 @Service
-@RequiredArgsConstructor
 public class InvoiceService {
 
     public static final String GROUP = "reminder";
 
     private final JdbcTemplate jdbc;
     private final Scheduler scheduler;
+    private final TransactionTemplate newTransaction;
+    private final boolean wakeAfterCommit;
+
+    public InvoiceService(JdbcTemplate jdbc, Scheduler scheduler, PlatformTransactionManager transactionManager,
+            SchedulingProperties properties) {
+        this.jdbc = jdbc;
+        this.scheduler = scheduler;
+        this.wakeAfterCommit = properties.reminders().wakeAfterCommit();
+        this.newTransaction = new TransactionTemplate(transactionManager);
+        this.newTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
 
     @Transactional
     public long create(CreateInvoiceRequest request) throws SchedulerException {
@@ -47,7 +70,36 @@ public class InvoiceService {
                 .withSchedule(SimpleScheduleBuilder.simpleSchedule().withMisfireHandlingInstructionFireNow())
                 .build();
         scheduler.scheduleJob(job, trigger);
+        wakeSchedulerAfterCommit(trigger.getKey());
         return id;
+    }
+
+    /**
+     * resumeTrigger on a trigger that is not paused changes nothing in the store but
+     * signals the local scheduler thread, which then sees the committed trigger. It runs
+     * in a transaction of its own: the committed one is still bound to the thread here.
+     */
+    private void wakeSchedulerAfterCommit(TriggerKey key) {
+        if (!wakeAfterCommit || !TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    newTransaction.executeWithoutResult(status -> {
+                        try {
+                            scheduler.resumeTrigger(key);
+                        } catch (SchedulerException e) {
+                            throw new IllegalStateException(e);
+                        }
+                    });
+                } catch (RuntimeException e) {
+                    // the trigger is committed; at worst it fires on the next idle poll
+                    log.warn("could not wake the scheduler for {}", key, e);
+                }
+            }
+        });
     }
 
     @Transactional(readOnly = true)

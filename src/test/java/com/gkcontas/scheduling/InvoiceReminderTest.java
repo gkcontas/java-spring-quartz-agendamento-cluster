@@ -48,9 +48,10 @@ class InvoiceReminderTest extends IntegrationTestBase {
     @Test
     void reminderFiresAtItsTimeOnceAndCarriesTheInvoiceIdAsAStringParameter() throws Exception {
         scheduler.start();
+        Instant remindAt = Instant.now().plusSeconds(2);
         String body = mvc.perform(post("/invoices").contentType(MediaType.APPLICATION_JSON).content("""
                         {"customer":"acme","amount":125.50,"remindAt":"%s"}
-                        """.formatted(Instant.now().plusSeconds(2))))
+                        """.formatted(remindAt)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.reminderScheduled").value(true))
                 .andReturn().getResponse().getContentAsString();
@@ -59,7 +60,36 @@ class InvoiceReminderTest extends IntegrationTestBase {
         await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
                 mvc.perform(get("/invoices/" + id)).andExpect(jsonPath("$.reminderSentBy").value("test-node")));
         // one-shot trigger: once fired, the non-durable job is removed from the store
-        assertThat(scheduler.checkExists(JobKey.jobKey(InvoiceService.jobName(id), InvoiceService.GROUP))).isFalse();
+        await().atMost(Duration.ofSeconds(5)).until(() ->
+                !scheduler.checkExists(JobKey.jobKey(InvoiceService.jobName(id), InvoiceService.GROUP)));
+    }
+
+    /**
+     * Quartz signals its scheduler thread when the trigger is stored, before the commit.
+     * A transaction still busy for 500 ms after scheduling makes the thread look too early,
+     * find nothing and sleep for idleWaitTime (23 to 30 s). Without the wake-up after the
+     * commit this reminder fires that late.
+     */
+    @Test
+    void reminderScheduledInsideASlowTransactionStillFiresOnTime() throws Exception {
+        scheduler.start();
+        Thread.sleep(1000);
+        Instant remindAt = Instant.now().plusSeconds(2);
+        AtomicLong id = new AtomicLong();
+        tx.executeWithoutResult(status -> {
+            try {
+                id.set(invoices.create(new CreateInvoiceRequest("slow-commit", BigDecimal.ONE, remindAt)));
+                Thread.sleep(500);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+
+        await().atMost(Duration.ofSeconds(40)).until(() -> jdbc.queryForObject(
+                "select count(*) from invoice_reminder where invoice_id = ?", Integer.class, id.get()) == 1);
+        Instant sentAt = jdbc.queryForObject("select sent_at from invoice_reminder where invoice_id = ?",
+                java.sql.Timestamp.class, id.get()).toInstant();
+        assertThat(Duration.between(remindAt, sentAt)).isLessThan(Duration.ofSeconds(2));
     }
 
     @Test
